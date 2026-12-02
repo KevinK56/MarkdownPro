@@ -1,0 +1,1313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Markdown Pro — Visual Studio Diff &amp; Review</title>
+<style>
+  :root {
+    --vs-bg: #1e1e1e;
+    --vs-panel: #252526;
+    --vs-toolbar: #2d2d30;
+    --vs-border: #3e3e42;
+    --vs-border-soft: #333337;
+    --vs-text: #d4d4d4;
+    --vs-muted: #858585;
+    --vs-accent: #007acc;
+    --vs-accent-hover: #1c97ea;
+    --vs-purple: #68217a;
+    --vs-add-bg: rgba(46, 160, 67, 0.20);
+    --vs-add-gutter: rgba(46, 160, 67, 0.35);
+    --vs-add-text: #b5f5c0;
+    --vs-del-bg: rgba(248, 81, 73, 0.20);
+    --vs-del-gutter: rgba(248, 81, 73, 0.35);
+    --vs-del-text: #ffc1be;
+    --vs-hunk-bg: #262933;
+    --vs-hunk-text: #7cb7ff;
+    --ag-card-bg: #252529;
+    --ag-card-border: #3d4452;
+    --ag-card-accent: #4c8dff;
+    --font-ui: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'Cascadia Mono', 'JetBrains Mono', Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    height: 100%; width: 100%;
+    background: var(--vs-bg);
+    color: var(--vs-text);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Visual Studio Top Diff Header */
+  .vs-diff-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 10px;
+    background: var(--vs-toolbar);
+    border-bottom: 1px solid var(--vs-border);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .vs-toolbar-left, .vs-toolbar-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .vs-icon-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--vs-text);
+    padding: 3px 7px;
+    border-radius: 3px;
+    cursor: pointer;
+    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: var(--font-ui);
+  }
+  .vs-icon-btn:hover { background: #3e3e42; border-color: #555; }
+  .vs-icon-btn.active { background: var(--vs-accent); color: #fff; border-color: var(--vs-accent); }
+  .vs-icon-btn.primary { background: var(--vs-accent); color: #fff; }
+  .vs-icon-btn.primary:hover { background: var(--vs-accent-hover); }
+
+  .vs-pill {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 3px;
+  }
+  .vs-pill.del { background: #5a1d1d; color: #f48771; }
+  .vs-pill.add { background: #1e4620; color: #89d185; }
+  .vs-pill.comments { background: #1f334d; color: #75beff; cursor: pointer; }
+
+  .vs-file-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 12px;
+    background: var(--vs-panel);
+    border-bottom: 1px solid var(--vs-border-soft);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: #cccccc;
+    flex-shrink: 0;
+  }
+  .vs-file-bar .hash { color: var(--vs-muted); }
+  .vs-file-bar .arrow { color: var(--vs-muted); margin: 0 6px; }
+  .vs-file-bar .badge-md { color: #569cd6; font-weight: 700; margin-right: 6px; }
+
+  .vs-seg {
+    display: inline-flex;
+    background: #1e1e1e;
+    border: 1px solid var(--vs-border);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .vs-seg button {
+    border: none;
+    background: transparent;
+    color: #bbb;
+    padding: 3px 9px;
+    font-size: 11.5px;
+    cursor: pointer;
+    font-family: var(--font-ui);
+  }
+  .vs-seg button:hover { background: #333; color: #fff; }
+  .vs-seg button.active { background: var(--vs-accent); color: #fff; font-weight: 600; }
+
+  /* Main Content Area */
+  #mainContainer {
+    flex: 1;
+    overflow: hidden;
+    display: flex;
+    position: relative;
+  }
+  .pane {
+    flex: 1;
+    overflow: auto;
+    height: 100%;
+    position: relative;
+  }
+  .pane + .pane {
+    border-left: 1px solid var(--vs-border);
+  }
+
+  /* Empty State */
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: var(--vs-muted);
+    gap: 8px;
+    padding: 24px;
+    text-align: center;
+  }
+
+  /* Diff Table (Visual Studio Style) */
+  .diff-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 20px;
+    tab-size: 4;
+  }
+  .diff-row td {
+    padding: 0;
+    vertical-align: top;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .diff-ln {
+    width: 46px;
+    min-width: 46px;
+    text-align: right;
+    padding: 0 8px 0 4px !important;
+    color: #6e7681;
+    user-select: none;
+    background: #1e1e1e;
+    border-right: 1px solid #2d2d2d;
+    font-size: 12px;
+  }
+  .diff-gutter {
+    width: 24px;
+    min-width: 24px;
+    text-align: center;
+    user-select: none;
+    position: relative;
+    color: var(--vs-muted);
+  }
+  .diff-code {
+    padding: 0 12px 0 6px !important;
+  }
+  .diff-row.add .diff-code { background: var(--vs-add-bg); color: var(--vs-add-text); }
+  .diff-row.add .diff-gutter { background: var(--vs-add-gutter); color: #89d185; font-weight: 700; }
+  .diff-row.del .diff-code { background: var(--vs-del-bg); color: var(--vs-del-text); }
+  .diff-row.del .diff-gutter { background: var(--vs-del-gutter); color: #f48771; font-weight: 700; }
+  .diff-row.hunk td {
+    background: var(--vs-hunk-bg);
+    color: var(--vs-hunk-text);
+    padding: 3px 12px !important;
+    font-size: 11.5px;
+    border-top: 1px solid #333845;
+    border-bottom: 1px solid #333845;
+  }
+  .diff-row.highlight-flash td {
+    outline: 1px solid var(--vs-accent);
+    background: rgba(0, 122, 204, 0.25) !important;
+  }
+
+  /* Antigravity Hover + Comment Button on Diff Lines */
+  .add-cmt-btn {
+    display: none;
+    position: absolute;
+    left: 2px;
+    top: 1px;
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    border: none;
+    background: var(--ag-card-accent);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 16px;
+    cursor: pointer;
+    z-index: 5;
+    padding: 0;
+  }
+  .diff-row:hover .add-cmt-btn { display: inline-flex; align-items: center; justify-content: center; }
+
+  /* Antigravity Inline Review Card */
+  .ag-thread-row td {
+    background: #1a1b1f;
+    padding: 8px 16px 10px 54px !important;
+    border-top: 1px solid #2e323d;
+    border-bottom: 1px solid #2e323d;
+  }
+  .ag-card {
+    background: var(--ag-card-bg);
+    border: 1px solid var(--ag-card-border);
+    border-left: 3px solid var(--ag-card-accent);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin: 6px 0;
+    font-family: var(--font-ui);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    max-width: 820px;
+  }
+  .ag-card.resolved {
+    border-left-color: #3fb950;
+    opacity: 0.78;
+  }
+  .ag-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    gap: 8px;
+  }
+  .ag-card-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    color: #9aa5b4;
+  }
+  .ag-avatar {
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    background: #334e73;
+    color: #e2eeff;
+    font-size: 10px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .ag-author { color: #e6edf3; font-weight: 600; }
+  .ag-line-pill {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: #2f3542;
+    color: #9ecbff;
+  }
+  .ag-resolved-pill {
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 10px;
+    background: rgba(63, 185, 80, 0.18);
+    color: #56d364;
+    font-weight: 600;
+  }
+  .ag-comment-item {
+    padding: 6px 0;
+    border-top: 1px solid #323640;
+  }
+  .ag-comment-item:first-of-type { border-top: none; padding-top: 0; }
+  .ag-comment-body {
+    color: #e6edf3;
+    font-size: 12.5px;
+    line-height: 1.5;
+    margin: 4px 0 6px 0;
+    word-wrap: break-word;
+  }
+  .ag-comment-body code {
+    background: #1b1e24;
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .ag-suggestion-box {
+    background: #18231c;
+    border: 1px solid #2c5234;
+    border-radius: 6px;
+    padding: 6px 10px;
+    margin: 6px 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+  .ag-suggestion-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    color: #89d185;
+    margin-bottom: 4px;
+  }
+  .ag-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ag-btn {
+    background: #30343d;
+    border: 1px solid #454b58;
+    color: #d4d4d4;
+    border-radius: 4px;
+    padding: 3px 9px;
+    font-size: 11.5px;
+    cursor: pointer;
+    font-family: var(--font-ui);
+  }
+  .ag-btn:hover { background: #3e4451; color: #fff; }
+  .ag-btn.primary { background: var(--ag-card-accent); border-color: var(--ag-card-accent); color: #fff; font-weight: 600; }
+  .ag-btn.primary:hover { background: #3a7df0; }
+  .ag-btn.danger { color: #f48771; }
+  .ag-textarea {
+    width: 100%;
+    min-height: 62px;
+    background: #1b1d22;
+    color: #e6edf3;
+    border: 1px solid #454b58;
+    border-radius: 5px;
+    padding: 7px 9px;
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    resize: vertical;
+    margin: 6px 0;
+  }
+  .ag-textarea:focus { outline: none; border-color: var(--ag-card-accent); }
+
+  /* Rendered Markdown Preview with Antigravity Interactive Comment Blocks */
+  .md-preview-wrap {
+    padding: 24px 36px 64px 36px;
+    max-width: 920px;
+    margin: 0 auto;
+    color: #d4d4d4;
+    font-size: 14px;
+    line-height: 1.65;
+  }
+  .md-preview-wrap.light-md {
+    background: #ffffff;
+    color: #24292e;
+    min-height: 100%;
+  }
+  .md-block-host {
+    position: relative;
+    border-radius: 6px;
+    padding: 2px 6px;
+    margin: 2px -6px;
+    transition: background 0.12s ease;
+  }
+  .md-block-host:hover {
+    background: rgba(76, 141, 255, 0.08);
+  }
+  .md-block-host.has-comments {
+    border-left: 3px solid var(--ag-card-accent);
+    padding-left: 10px;
+    background: rgba(76, 141, 255, 0.05);
+  }
+  .md-block-comment-trigger {
+    display: none;
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    background: var(--ag-card-accent);
+    color: #fff;
+    border: none;
+    border-radius: 12px;
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    z-index: 10;
+  }
+  .md-block-host:hover > .md-block-comment-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .md-preview-wrap h1, .md-preview-wrap h2 {
+    border-bottom: 1px solid #333845;
+    padding-bottom: 0.25em;
+  }
+  .md-preview-wrap.light-md h1, .md-preview-wrap.light-md h2 {
+    border-bottom-color: #eaecef;
+  }
+  .md-preview-wrap pre {
+    background: #161b22;
+    padding: 12px;
+    border-radius: 6px;
+    overflow: auto;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+  }
+  .md-preview-wrap.light-md pre { background: #f6f8fa; }
+  .md-preview-wrap code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    background: rgba(110, 118, 129, 0.25);
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+  .md-preview-wrap pre code { background: transparent; padding: 0; }
+  .md-preview-wrap table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+  .md-preview-wrap th, .md-preview-wrap td { border: 1px solid #3e3e42; padding: 6px 10px; text-align: left; }
+  .md-preview-wrap blockquote { border-left: 3px solid #555; padding-left: 12px; color: #9aa5b4; margin: 8px 0; }
+
+  /* Selection Floating Comment Pill (Antigravity style) */
+  #selectionCommentPill {
+    display: none;
+    position: fixed;
+    z-index: 9999;
+    background: #252529;
+    border: 1px solid var(--ag-card-accent);
+    color: #fff;
+    border-radius: 16px;
+    padding: 4px 12px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+  }
+  #selectionCommentPill:hover { background: var(--ag-card-accent); }
+
+  /* Conflict Resolver */
+  .conflict-wrap {
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .conflict-card {
+    border: 1px solid #6b4c1e;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #222226;
+  }
+  .conflict-card-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px;
+    background: #332a1a;
+    border-bottom: 1px solid #6b4c1e;
+    font-size: 12px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .conflict-sides {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-bottom: 1px solid #333;
+  }
+  .conflict-side {
+    padding: 8px 10px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    white-space: pre-wrap;
+    overflow-x: auto;
+  }
+  .conflict-side.current { background: rgba(0, 122, 204, 0.12); border-right: 1px solid #333; }
+  .conflict-side.incoming { background: rgba(46, 160, 67, 0.12); }
+  .conflict-side-title { font-family: var(--font-ui); font-size: 11px; font-weight: 600; margin-bottom: 4px; color: #bbb; }
+  .conflict-result-edit {
+    width: 100%;
+    min-height: 70px;
+    background: #1b1b1e;
+    color: #e6edf3;
+    border: none;
+    padding: 8px 10px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    resize: vertical;
+  }
+</style>
+<script src="marked.min.js"></script>
+<script src="mermaid.min.js"></script>
+</head>
+<body>
+  <div class="vs-diff-toolbar" id="diffToolbar">
+    <div class="vs-toolbar-left">
+      <button class="vs-icon-btn" id="btnPrevChange" title="Previous Change">↑</button>
+      <button class="vs-icon-btn" id="btnNextChange" title="Next Change">↓</button>
+      <span id="changeCountLabel" style="color:#ccc;font-size:12px;">0 changes</span>
+      <span class="vs-pill del" id="delCountPill">-0</span>
+      <span class="vs-pill add" id="addCountPill">+0</span>
+      <span class="vs-pill comments" id="commentSummaryPill" title="Jump to next comment" style="display:none;">💬 0</span>
+      <button class="vs-icon-btn" id="btnPrevComment" title="Previous Comment" style="display:none;">‹ Cmt</button>
+      <button class="vs-icon-btn" id="btnNextComment" title="Next Comment" style="display:none;">Cmt ›</button>
+    </div>
+
+    <div class="vs-toolbar-right">
+      <div class="vs-seg" id="viewModeGroup">
+        <button data-mode="unified" class="active">Unified Diff</button>
+        <button data-mode="sbs">Side-by-Side</button>
+        <button data-mode="preview">Preview</button>
+        <button data-mode="split">Split Diff + Preview</button>
+      </div>
+      <div class="vs-seg" id="previewVersionGroup" style="display:none;">
+        <button data-ver="head" class="active">After</button>
+        <button data-ver="base">Before</button>
+      </div>
+      <select id="commentFilterSelect" style="background:#1e1e1e;color:#d4d4d4;border:1px solid #3e3e42;border-radius:3px;padding:2px 6px;font-size:11.5px;">
+        <option value="all">Comments: All</option>
+        <option value="unresolved">Comments: Unresolved</option>
+        <option value="none">Hide Comments</option>
+      </select>
+      <button class="vs-icon-btn primary" id="btnSaveConflict" style="display:none;">✓ Save &amp; Mark Resolved</button>
+    </div>
+  </div>
+
+  <div class="vs-file-bar" id="fileBar">
+    <div id="fileBarTitle">Select a changed file to review</div>
+    <div id="fileBarRight" style="color:#858585;"></div>
+  </div>
+
+  <div id="mainContainer">
+    <div class="empty-state">
+      <div style="font-size:24px;opacity:0.5;">⎇</div>
+      <div>Select a file from <strong>Changes</strong> or a <strong>Pull Request</strong> to inspect diffs, rendered Markdown preview, and inline Antigravity review comments.</div>
+    </div>
+  </div>
+
+  <button id="selectionCommentPill">💬 Add Comment</button>
+
+<script>
+(function() {
+  if (window.mermaid) {
+    try { mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'loose' }); } catch {}
+  }
+
+  let state = {
+    mode: 'unified',        // 'unified' | 'sbs' | 'preview' | 'split' | 'conflict'
+    previewVersion: 'head', // 'head' | 'base'
+    commentFilter: 'all',   // 'all' | 'unresolved' | 'none'
+    filePath: '',
+    baseLabel: 'base',
+    headLabel: 'head',
+    baseContent: '',
+    headContent: '',
+    isMarkdown: true,
+    canComment: true,
+    threads: [],            // PullRequestCommentThread[]
+    openComposer: null,     // { line, side, quote }
+    activeChangeIdx: -1,
+    activeCommentIdx: -1,
+    conflictData: null
+  };
+
+  function postToHost(payload) {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage(JSON.stringify(payload));
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function initials(name) {
+    const parts = (name || 'U').trim().split(/\s+/);
+    return ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase() || 'U';
+  }
+
+  function formatRelativeTime(iso) {
+    if (!iso) return '';
+    try {
+      const diff = (Date.now() - new Date(iso).getTime()) / 1000;
+      if (diff < 60) return 'just now';
+      if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+      if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+      return Math.floor(diff / 86400) + 'd ago';
+    } catch { return iso; }
+  }
+
+  // LCS Line Diff Algorithm (fast & clean for Markdown/source files)
+  function computeLineDiff(baseText, headText) {
+    const a = (baseText || '').replace(/\r\n/g, '\n').split('\n');
+    const b = (headText || '').replace(/\r\n/g, '\n').split('\n');
+    if (baseText === '' && headText === '') return [];
+    if (baseText === '') return b.map((t, i) => ({ type: 'add', leftLn: null, rightLn: i + 1, text: t }));
+    if (headText === '') return a.map((t, i) => ({ type: 'del', leftLn: i + 1, rightLn: null, text: t }));
+
+    const m = a.length, n = b.length;
+    // Cap matrix size for huge files to stay instant
+    if (m * n > 2500000) {
+      const rows = [];
+      const maxLen = Math.max(m, n);
+      for (let i = 0; i < maxLen; i++) {
+        if (i < m && i < n && a[i] === b[i]) {
+          rows.push({ type: 'ctx', leftLn: i + 1, rightLn: i + 1, text: a[i] });
+        } else {
+          if (i < m) rows.push({ type: 'del', leftLn: i + 1, rightLn: null, text: a[i] });
+          if (i < n) rows.push({ type: 'add', leftLn: null, rightLn: i + 1, text: b[i] });
+        }
+      }
+      return rows;
+    }
+
+    const dp = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+
+    const rows = [];
+    let i = 0, j = 0;
+    while (i < m && j < n) {
+      if (a[i] === b[j]) {
+        rows.push({ type: 'ctx', leftLn: i + 1, rightLn: j + 1, text: a[i] });
+        i++; j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        rows.push({ type: 'del', leftLn: i + 1, rightLn: null, text: a[i] });
+        i++;
+      } else {
+        rows.push({ type: 'add', leftLn: null, rightLn: j + 1, text: b[j] });
+        j++;
+      }
+    }
+    while (i < m) { rows.push({ type: 'del', leftLn: i + 1, rightLn: null, text: a[i++] }); }
+    while (j < n) { rows.push({ type: 'add', leftLn: null, rightLn: j + 1, text: b[j++] }); }
+    return rows;
+  }
+
+  function getFilteredThreads() {
+    if (state.commentFilter === 'none') return [];
+    const normalizedFile = (state.filePath || '').replace(/^\/+/, '').toLowerCase();
+    return (state.threads || []).filter(t => {
+      const fp = (t.filePath || '').replace(/^\/+/, '').toLowerCase();
+      if (fp && normalizedFile && fp !== normalizedFile) return false;
+      if (state.commentFilter === 'unresolved' && t.isResolved) return false;
+      return true;
+    });
+  }
+
+  function renderCommentBody(body, threadId) {
+    const sugRegex = /```suggestion\r?\n([\s\S]*?)```/g;
+    let html = escapeHtml(body || '');
+    // Render suggestion blocks with one-click Apply button
+    if (sugRegex.test(body || '')) {
+      html = (body || '').replace(sugRegex, (_, code) => {
+        const enc = encodeURIComponent(code);
+        return `<div class="ag-suggestion-box">
+          <div class="ag-suggestion-header">
+            <span>Suggested change</span>
+            <button class="ag-btn primary" onclick="window.__applySuggestion('${threadId}', decodeURIComponent('${enc}'))">Apply Suggestion</button>
+          </div>
+          <pre style="margin:0;white-space:pre-wrap;color:#b5f5c0;">${escapeHtml(code)}</pre>
+        </div>`;
+      });
+      // Basic inline formatting for text outside suggestion
+      html = html.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br/>');
+      return html;
+    }
+    if (window.marked) {
+      try { return marked.parse(body || ''); } catch {}
+    }
+    return html.replace(/\n/g, '<br/>');
+  }
+
+  function buildThreadCardHtml(thread) {
+    const first = thread.comments?.[0] || {};
+    const resolvedClass = thread.isResolved ? 'resolved' : '';
+    const commentsHtml = (thread.comments || []).map(c => `
+      <div class="ag-comment-item" data-comment-id="${escapeHtml(c.id)}">
+        <div class="ag-card-header">
+          <div class="ag-card-meta">
+            <span class="ag-avatar">${escapeHtml(initials(c.author))}</span>
+            <span class="ag-author">${escapeHtml(c.author)}</span>
+            <span>${escapeHtml(formatRelativeTime(c.createdAt))}</span>
+          </div>
+          ${c.isOwn ? `<div class="ag-actions">
+            <button class="ag-btn" onclick="window.__startEdit('${escapeHtml(thread.threadId)}','${escapeHtml(c.id)}')">Edit</button>
+            <button class="ag-btn danger" onclick="window.__deleteComment('${escapeHtml(thread.threadId)}','${escapeHtml(c.id)}')">Delete</button>
+          </div>` : ''}
+        </div>
+        <div class="ag-comment-body" id="cmt-body-${escapeHtml(c.id)}">${renderCommentBody(c.body, thread.threadId)}</div>
+      </div>
+    `).join('');
+
+    return `
+      <div class="ag-card ${resolvedClass}" data-thread-id="${escapeHtml(thread.threadId)}">
+        <div class="ag-card-header">
+          <div class="ag-card-meta">
+            <span class="ag-line-pill">Line ${thread.line}</span>
+            ${thread.isResolved ? '<span class="ag-resolved-pill">✓ Resolved</span>' : ''}
+          </div>
+          <div class="ag-actions">
+            <button class="ag-btn" onclick="window.__toggleResolve('${escapeHtml(thread.threadId)}', ${!thread.isResolved})">
+              ${thread.isResolved ? 'Reopen' : '✓ Resolve'}
+            </button>
+          </div>
+        </div>
+        ${commentsHtml}
+        <div style="margin-top:6px;">
+          <textarea class="ag-textarea" id="reply-${escapeHtml(thread.threadId)}" placeholder="Reply to thread... (supports Markdown &amp; \`\`\`suggestion blocks)" style="min-height:42px;"></textarea>
+          <div class="ag-actions">
+            <button class="ag-btn primary" onclick="window.__replyThread('${escapeHtml(thread.threadId)}')">Reply</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function buildComposerHtml(line, side, quote) {
+    const initialText = quote ? `> ${quote}\n\n` : '';
+    return `
+      <div class="ag-card" id="activeComposerCard">
+        <div class="ag-card-header">
+          <div class="ag-card-meta">
+            <span class="ag-line-pill">New Comment · Line ${line}</span>
+          </div>
+          <button class="ag-btn" onclick="window.__insertSuggestionTemplate()">+ Suggestion</button>
+        </div>
+        <textarea class="ag-textarea" id="newCommentInput" placeholder="Write a review comment... (Markdown supported)">${escapeHtml(initialText)}</textarea>
+        <div class="ag-actions">
+          <button class="ag-btn primary" onclick="window.__submitNewComment(${line}, '${side}')">Add Comment</button>
+          <button class="ag-btn" onclick="window.__cancelComposer()">Cancel</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderUnifiedDiff(rows, threads) {
+    const threadsByKey = new Map();
+    for (const t of threads) {
+      const key = `${t.side || 'right'}:${t.line}`;
+      if (!threadsByKey.has(key)) threadsByKey.set(key, []);
+      threadsByKey.get(key).push(t);
+    }
+
+    let html = '<table class="diff-table">';
+    for (let idx = 0; idx < rows.length; idx++) {
+      const r = rows[idx];
+      const cls = r.type === 'add' ? 'add' : (r.type === 'del' ? 'del' : 'ctx');
+      const marker = r.type === 'add' ? '+' : (r.type === 'del' ? '-' : ' ');
+      const targetLine = r.rightLn || r.leftLn || 1;
+      const targetSide = r.type === 'del' ? 'left' : 'right';
+      const changeAttr = r.type !== 'ctx' ? 'data-change-row="1"' : '';
+
+      html += `<tr class="diff-row ${cls}" ${changeAttr} data-line="${targetLine}" data-side="${targetSide}">
+        <td class="diff-ln">${r.leftLn ?? ''}</td>
+        <td class="diff-ln">${r.rightLn ?? ''}</td>
+        <td class="diff-gutter">${marker}${state.canComment ? `<button class="add-cmt-btn" title="Add inline comment on line ${targetLine}" onclick="window.__openComposer(${targetLine}, '${targetSide}')">+</button>` : ''}</td>
+        <td class="diff-code">${escapeHtml(r.text)}</td>
+      </tr>`;
+
+      const matchingThreads = threadsByKey.get(`${targetSide}:${targetLine}`) || [];
+      const showComposerHere = state.openComposer && state.openComposer.line === targetLine && state.openComposer.side === targetSide;
+
+      if (matchingThreads.length > 0 || showComposerHere) {
+        html += `<tr class="ag-thread-row"><td colspan="4">
+          ${matchingThreads.map(buildThreadCardHtml).join('')}
+          ${showComposerHere ? buildComposerHtml(targetLine, targetSide, state.openComposer.quote) : ''}
+        </td></tr>`;
+      }
+    }
+    html += '</table>';
+    return html;
+  }
+
+  function renderSideBySideDiff(rows, threads) {
+    // Pair deletions and additions into side-by-side rows
+    const pairs = [];
+    let i = 0;
+    while (i < rows.length) {
+      if (rows[i].type === 'ctx') {
+        pairs.push({ left: rows[i], right: rows[i] });
+        i++;
+      } else {
+        const dels = [], adds = [];
+        while (i < rows.length && rows[i].type === 'del') dels.push(rows[i++]);
+        while (i < rows.length && rows[i].type === 'add') adds.push(rows[i++]);
+        const max = Math.max(dels.length, adds.length);
+        for (let k = 0; k < max; k++) {
+          pairs.push({ left: dels[k] || null, right: adds[k] || null });
+        }
+      }
+    }
+
+    const threadsByRight = new Map();
+    for (const t of threads) {
+      if (!threadsByRight.has(t.line)) threadsByRight.set(t.line, []);
+      threadsByRight.get(t.line).push(t);
+    }
+
+    let html = '<table class="diff-table">';
+    for (const p of pairs) {
+      const lCls = p.left ? (p.left.type === 'del' ? 'del' : 'ctx') : 'ctx';
+      const rCls = p.right ? (p.right.type === 'add' ? 'add' : 'ctx') : 'ctx';
+      const isChange = lCls === 'del' || rCls === 'add';
+      const rLine = p.right?.rightLn || p.left?.leftLn || 1;
+      const side = p.right ? 'right' : 'left';
+
+      html += `<tr class="diff-row" ${isChange ? 'data-change-row="1"' : ''}>
+        <td class="diff-ln">${p.left?.leftLn ?? ''}</td>
+        <td class="diff-code ${lCls}" style="width:45%;${lCls==='del'?'background:var(--vs-del-bg);color:var(--vs-del-text);':''}">${escapeHtml(p.left?.text ?? '')}</td>
+        <td class="diff-ln">${p.right?.rightLn ?? ''}</td>
+        <td class="diff-gutter" style="${rCls==='add'?'background:var(--vs-add-gutter);color:#89d185;':''}">${rCls==='add'?'+':''}${state.canComment ? `<button class="add-cmt-btn" onclick="window.__openComposer(${rLine}, '${side}')">+</button>` : ''}</td>
+        <td class="diff-code ${rCls}" style="width:45%;${rCls==='add'?'background:var(--vs-add-bg);color:var(--vs-add-text);':''}">${escapeHtml(p.right?.text ?? '')}</td>
+      </tr>`;
+
+      const matchingThreads = p.right?.rightLn ? (threadsByRight.get(p.right.rightLn) || []) : [];
+      const showComposerHere = state.openComposer && state.openComposer.line === rLine;
+      if (matchingThreads.length > 0 || showComposerHere) {
+        html += `<tr class="ag-thread-row"><td colspan="5">
+          ${matchingThreads.map(buildThreadCardHtml).join('')}
+          ${showComposerHere ? buildComposerHtml(rLine, side, state.openComposer.quote) : ''}
+        </td></tr>`;
+      }
+    }
+    html += '</table>';
+    return html;
+  }
+
+  // Split Markdown into source-line-mapped blocks so Antigravity inline comments work directly on Preview!
+  function splitMarkdownBlocksWithLines(markdown) {
+    const lines = (markdown || '').replace(/\r\n/g, '\n').split('\n');
+    const blocks = [];
+    let i = 0;
+    while (i < lines.length) {
+      if (lines[i].trim() === '') { i++; continue; }
+      const startLine = i + 1;
+      // Fenced code / Mermaid block
+      const fenceMatch = lines[i].match(/^(\s*)(`{3,}|~{3,})/);
+      if (fenceMatch) {
+        const fence = fenceMatch[2];
+        const buf = [lines[i++]];
+        while (i < lines.length) {
+          buf.push(lines[i]);
+          if (lines[i].trim().startsWith(fence) && buf.length > 1) { i++; break; }
+          i++;
+        }
+        blocks.push({ startLine, endLine: i, text: buf.join('\n') });
+        continue;
+      }
+      // Heading
+      if (/^#{1,6}\s/.test(lines[i])) {
+        blocks.push({ startLine, endLine: startLine, text: lines[i++] });
+        continue;
+      }
+      // Paragraph / list / table / blockquote until blank line or next heading/fence
+      const buf = [lines[i++]];
+      while (i < lines.length && lines[i].trim() !== '' && !/^#{1,6}\s/.test(lines[i]) && !/^(\s*)(`{3,}|~{3,})/.test(lines[i])) {
+        buf.push(lines[i++]);
+      }
+      blocks.push({ startLine, endLine: i, text: buf.join('\n') });
+    }
+    return blocks;
+  }
+
+  function renderMarkdownPreviewPane(threads) {
+    const content = state.previewVersion === 'base' ? state.baseContent : state.headContent;
+    if (!state.isMarkdown) {
+      return `<div class="md-preview-wrap"><pre><code>${escapeHtml(content)}</code></pre></div>`;
+    }
+
+    const blocks = splitMarkdownBlocksWithLines(content);
+    let html = '<div class="md-preview-wrap" id="mdPreviewRoot">';
+    const placedThreadIds = new Set();
+
+    for (const blk of blocks) {
+      const blkThreads = threads.filter(t => t.line >= blk.startLine && t.line <= blk.endLine);
+      blkThreads.forEach(t => placedThreadIds.add(t.threadId));
+      const showComposer = state.openComposer && state.openComposer.line >= blk.startLine && state.openComposer.line <= blk.endLine;
+
+      let rendered = '';
+      if (window.marked) {
+        try { rendered = marked.parse(blk.text); } catch { rendered = `<p>${escapeHtml(blk.text)}</p>`; }
+      } else {
+        rendered = `<p>${escapeHtml(blk.text)}</p>`;
+      }
+
+      html += `<div class="md-block-host ${blkThreads.length > 0 ? 'has-comments' : ''}" data-start-line="${blk.startLine}" data-end-line="${blk.endLine}">
+        ${state.canComment ? `<button class="md-block-comment-trigger" onclick="window.__openComposer(${blk.startLine}, 'right')">💬 Comment (L${blk.startLine})</button>` : ''}
+        <div class="md-block-content">${rendered}</div>
+        ${blkThreads.map(buildThreadCardHtml).join('')}
+        ${showComposer ? buildComposerHtml(state.openComposer.line, 'right', state.openComposer.quote) : ''}
+      </div>`;
+    }
+
+    // Any threads whose line didn't fall inside a block (e.g. blank lines or EOF)
+    const remaining = threads.filter(t => !placedThreadIds.has(t.threadId));
+    if (remaining.length > 0) {
+      html += `<div style="margin-top:20px;border-top:1px solid #3e3e42;padding-top:12px;">
+        <div style="color:#858585;font-size:11px;margin-bottom:6px;">OTHER FILE COMMENTS</div>
+        ${remaining.map(buildThreadCardHtml).join('')}
+      </div>`;
+    }
+
+    html += '</div>';
+    return html;
+  }
+
+  async function renderMermaidInPreview() {
+    if (!window.mermaid) return;
+    const codeBlocks = document.querySelectorAll('#mdPreviewRoot pre code.language-mermaid');
+    let idx = 0;
+    for (const codeEl of codeBlocks) {
+      const pre = codeEl.parentElement;
+      const def = codeEl.textContent || '';
+      try {
+        const { svg } = await mermaid.render('mmd-rev-' + Date.now() + '-' + (idx++), def);
+        const div = document.createElement('div');
+        div.innerHTML = svg;
+        pre.replaceWith(div);
+      } catch {}
+    }
+  }
+
+  // Conflict Resolver Parsing & Rendering
+  function parseConflicts(text) {
+    const lines = (text || '').replace(/\r\n/g, '\n').split('\n');
+    const segments = [];
+    let i = 0, conflictIdx = 0;
+    let normalBuf = [];
+
+    const flushNormal = () => {
+      if (normalBuf.length > 0) {
+        segments.push({ type: 'normal', text: normalBuf.join('\n') });
+        normalBuf = [];
+      }
+    };
+
+    while (i < lines.length) {
+      if (lines[i].startsWith('<<<<<<<')) {
+        flushNormal();
+        const currentLabel = lines[i].substring(7).trim() || 'Current (HEAD)';
+        i++;
+        const cur = [], inc = [];
+        while (i < lines.length && !lines[i].startsWith('=======')) cur.push(lines[i++]);
+        if (i < lines.length) i++; // skip =======
+        let incomingLabel = 'Incoming';
+        while (i < lines.length && !lines[i].startsWith('>>>>>>>')) inc.push(lines[i++]);
+        if (i < lines.length) {
+          incomingLabel = lines[i].substring(7).trim() || 'Incoming';
+          i++;
+        }
+        segments.push({
+          type: 'conflict',
+          index: conflictIdx++,
+          currentLabel,
+          incomingLabel,
+          currentText: cur.join('\n'),
+          incomingText: inc.join('\n'),
+          resolvedText: cur.join('\n'),
+          choice: 'current'
+        });
+      } else {
+        normalBuf.push(lines[i++]);
+      }
+    }
+    flushNormal();
+    return segments;
+  }
+
+  function renderConflictResolver() {
+    const segs = state.conflictData || [];
+    const conflicts = segs.filter(s => s.type === 'conflict');
+    const resolvedFullText = segs.map(s => s.type === 'normal' ? s.text : s.resolvedText).join('\n');
+
+    let leftHtml = '<div class="conflict-wrap">';
+    leftHtml += `<div style="color:#e5c07b;font-weight:600;">⚠ ${conflicts.length} Merge Conflict(s) in ${escapeHtml(state.filePath)}</div>`;
+    for (const c of conflicts) {
+      leftHtml += `<div class="conflict-card">
+        <div class="conflict-card-bar">
+          <strong>Conflict #${c.index + 1}</strong>
+          <div class="ag-actions">
+            <button class="ag-btn ${c.choice==='current'?'primary':''}" onclick="window.__pickConflict(${c.index}, 'current')">Accept Current</button>
+            <button class="ag-btn ${c.choice==='incoming'?'primary':''}" onclick="window.__pickConflict(${c.index}, 'incoming')">Accept Incoming</button>
+            <button class="ag-btn ${c.choice==='both'?'primary':''}" onclick="window.__pickConflict(${c.index}, 'both')">Accept Both</button>
+          </div>
+        </div>
+        <div class="conflict-sides">
+          <div class="conflict-side current"><div class="conflict-side-title">Current (${escapeHtml(c.currentLabel)})</div>${escapeHtml(c.currentText)}</div>
+          <div class="conflict-side incoming"><div class="conflict-side-title">Incoming (${escapeHtml(c.incomingLabel)})</div>${escapeHtml(c.incomingText)}</div>
+        </div>
+        <textarea class="conflict-result-edit" oninput="window.__editConflict(${c.index}, this.value)">${escapeHtml(c.resolvedText)}</textarea>
+      </div>`;
+    }
+    leftHtml += '</div>';
+
+    let rightHtml = '';
+    if (state.isMarkdown && window.marked) {
+      rightHtml = `<div class="md-preview-wrap" id="mdPreviewRoot"><div style="font-size:11px;color:#858585;margin-bottom:8px;">LIVE RESOLVED MARKDOWN PREVIEW</div>${marked.parse(resolvedFullText)}</div>`;
+    } else {
+      rightHtml = `<div class="md-preview-wrap"><div style="font-size:11px;color:#858585;margin-bottom:8px;">RESOLVED FILE RESULT</div><pre><code>${escapeHtml(resolvedFullText)}</code></pre></div>`;
+    }
+
+    document.getElementById('mainContainer').innerHTML = `
+      <div class="pane">${leftHtml}</div>
+      <div class="pane">${rightHtml}</div>
+    `;
+    renderMermaidInPreview();
+  }
+
+  function render() {
+    const container = document.getElementById('mainContainer');
+    const btnSaveConflict = document.getElementById('btnSaveConflict');
+    const previewVerGroup = document.getElementById('previewVersionGroup');
+    const viewModeGroup = document.getElementById('viewModeGroup');
+
+    // Update mode buttons
+    viewModeGroup.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('active', b.dataset.mode === state.mode);
+    });
+    previewVerGroup.style.display = (state.mode === 'preview' || state.mode === 'split') ? 'inline-flex' : 'none';
+    previewVerGroup.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('active', b.dataset.ver === state.previewVersion);
+    });
+    btnSaveConflict.style.display = state.mode === 'conflict' ? 'inline-flex' : 'none';
+
+    if (!state.filePath) return;
+
+    const icon = state.isMarkdown ? '<span class="badge-md">MD</span>' : '<span class="badge-md" style="color:#9cdcfe;">FILE</span>';
+    document.getElementById('fileBarTitle').innerHTML =
+      `${icon}<strong>${escapeHtml(state.filePath)}</strong> <span class="hash">(${escapeHtml(state.baseLabel)})</span><span class="arrow">→</span><strong>${escapeHtml(state.filePath)}</strong> <span class="hash">(${escapeHtml(state.headLabel)})</span>`;
+
+    if (state.mode === 'conflict') {
+      document.getElementById('changeCountLabel').textContent = 'Conflict Resolver';
+      renderConflictResolver();
+      return;
+    }
+
+    const rows = computeLineDiff(state.baseContent, state.headContent);
+    const adds = rows.filter(r => r.type === 'add').length;
+    const dels = rows.filter(r => r.type === 'del').length;
+    document.getElementById('addCountPill').textContent = `+${adds}`;
+    document.getElementById('delCountPill').textContent = `-${dels}`;
+    document.getElementById('changeCountLabel').textContent = `${adds + dels} change${(adds + dels) === 1 ? '' : 's'}`;
+
+    const threads = getFilteredThreads();
+    const unresolvedCount = (state.threads || []).filter(t => !t.isResolved).length;
+    const cmtPill = document.getElementById('commentSummaryPill');
+    const btnPrevCmt = document.getElementById('btnPrevComment');
+    const btnNextCmt = document.getElementById('btnNextComment');
+    if ((state.threads || []).length > 0) {
+      cmtPill.style.display = 'inline-block';
+      cmtPill.textContent = `💬 ${unresolvedCount} unresolved / ${state.threads.length}`;
+      btnPrevCmt.style.display = 'inline-flex';
+      btnNextCmt.style.display = 'inline-flex';
+    } else {
+      cmtPill.style.display = 'none';
+      btnPrevCmt.style.display = 'none';
+      btnNextCmt.style.display = 'none';
+    }
+
+    if (state.mode === 'unified') {
+      container.innerHTML = `<div class="pane">${renderUnifiedDiff(rows, threads)}</div>`;
+    } else if (state.mode === 'sbs') {
+      container.innerHTML = `<div class="pane">${renderSideBySideDiff(rows, threads)}</div>`;
+    } else if (state.mode === 'preview') {
+      container.innerHTML = `<div class="pane">${renderMarkdownPreviewPane(threads)}</div>`;
+      renderMermaidInPreview();
+    } else if (state.mode === 'split') {
+      container.innerHTML = `
+        <div class="pane">${renderUnifiedDiff(rows, threads)}</div>
+        <div class="pane">${renderMarkdownPreviewPane(threads)}</div>
+      `;
+      renderMermaidInPreview();
+    }
+
+    if (state.openComposer) {
+      const inp = document.getElementById('newCommentInput');
+      if (inp) inp.focus();
+    }
+  }
+
+  // Global action handlers called from inline buttons
+  window.__openComposer = function(line, side, quote) {
+    state.openComposer = { line, side: side || 'right', quote: quote || '' };
+    render();
+  };
+  window.__cancelComposer = function() {
+    state.openComposer = null;
+    render();
+  };
+  window.__insertSuggestionTemplate = function() {
+    const inp = document.getElementById('newCommentInput');
+    if (!inp) return;
+    inp.value += (inp.value ? '\n' : '') + '```suggestion\n\n```';
+    inp.focus();
+  };
+  window.__submitNewComment = function(line, side) {
+    const inp = document.getElementById('newCommentInput');
+    const body = (inp?.value || '').trim();
+    if (!body) return;
+    state.openComposer = null;
+    postToHost({ action: 'addLineComment', filePath: state.filePath, line, side, body });
+  };
+  window.__replyThread = function(threadId) {
+    const inp = document.getElementById('reply-' + threadId);
+    const body = (inp?.value || '').trim();
+    if (!body) return;
+    postToHost({ action: 'replyThread', threadId, body });
+  };
+  window.__toggleResolve = function(threadId, resolved) {
+    postToHost({ action: 'setThreadResolved', threadId, resolved });
+  };
+  window.__startEdit = function(threadId, commentId) {
+    const bodyEl = document.getElementById('cmt-body-' + commentId);
+    if (!bodyEl) return;
+    const thread = state.threads.find(t => t.threadId === threadId);
+    const cmt = thread?.comments?.find(c => c.id === commentId);
+    const cur = cmt?.body || '';
+    bodyEl.innerHTML = `<textarea class="ag-textarea" id="edit-inp-${commentId}">${escapeHtml(cur)}</textarea>
+      <div class="ag-actions">
+        <button class="ag-btn primary" onclick="window.__saveEdit('${threadId}','${commentId}')">Save</button>
+        <button class="ag-btn" onclick="window.__cancelEdit()">Cancel</button>
+      </div>`;
+  };
+  window.__saveEdit = function(threadId, commentId) {
+    const inp = document.getElementById('edit-inp-' + commentId);
+    const newBody = (inp?.value || '').trim();
+    if (!newBody) return;
+    postToHost({ action: 'editComment', threadId, commentId, body: newBody });
+  };
+  window.__cancelEdit = function() { render(); };
+  window.__deleteComment = function(threadId, commentId) {
+    postToHost({ action: 'deleteComment', threadId, commentId });
+  };
+  window.__applySuggestion = function(threadId, suggestedCode) {
+    const thread = state.threads.find(t => t.threadId === threadId);
+    postToHost({ action: 'applySuggestion', filePath: state.filePath, line: thread?.line || 1, code: suggestedCode });
+  };
+
+  // Conflict handlers
+  window.__pickConflict = function(idx, choice) {
+    const seg = (state.conflictData || []).find(s => s.type === 'conflict' && s.index === idx);
+    if (!seg) return;
+    seg.choice = choice;
+    if (choice === 'current') seg.resolvedText = seg.currentText;
+    else if (choice === 'incoming') seg.resolvedText = seg.incomingText;
+    else seg.resolvedText = seg.currentText + '\n' + seg.incomingText;
+    renderConflictResolver();
+  };
+  window.__editConflict = function(idx, val) {
+    const seg = (state.conflictData || []).find(s => s.type === 'conflict' && s.index === idx);
+    if (!seg) return;
+    seg.choice = 'custom';
+    seg.resolvedText = val;
+    // Live update preview pane only
+    const resolvedFullText = state.conflictData.map(s => s.type === 'normal' ? s.text : s.resolvedText).join('\n');
+    const previewRoot = document.getElementById('mdPreviewRoot');
+    if (previewRoot && state.isMarkdown && window.marked) {
+      previewRoot.innerHTML = `<div style="font-size:11px;color:#858585;margin-bottom:8px;">LIVE RESOLVED MARKDOWN PREVIEW</div>${marked.parse(resolvedFullText)}`;
+      renderMermaidInPreview();
+    }
+  };
+
+  // Toolbar bindings
+  document.getElementById('viewModeGroup').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-mode]');
+    if (!btn) return;
+    state.mode = btn.dataset.mode;
+    render();
+  });
+  document.getElementById('previewVersionGroup').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-ver]');
+    if (!btn) return;
+    state.previewVersion = btn.dataset.ver;
+    render();
+  });
+  document.getElementById('commentFilterSelect').addEventListener('change', e => {
+    state.commentFilter = e.target.value;
+    render();
+  });
+  document.getElementById('btnSaveConflict').addEventListener('click', () => {
+    if (!state.conflictData) return;
+    const resolved = state.conflictData.map(s => s.type === 'normal' ? s.text : s.resolvedText).join('\n');
+    postToHost({ action: 'saveResolvedConflict', filePath: state.filePath, content: resolved });
+  });
+
+  function jumpToSelector(selector, delta, idxKey) {
+    const els = Array.from(document.querySelectorAll(selector));
+    if (els.length === 0) return;
+    state[idxKey] = (state[idxKey] + delta + els.length) % els.length;
+    const el = els[state[idxKey]];
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('highlight-flash');
+    setTimeout(() => el.classList.remove('highlight-flash'), 900);
+  }
+
+  document.getElementById('btnPrevChange').addEventListener('click', () => jumpToSelector('[data-change-row="1"]', -1, 'activeChangeIdx'));
+  document.getElementById('btnNextChange').addEventListener('click', () => jumpToSelector('[data-change-row="1"]', 1, 'activeChangeIdx'));
+  document.getElementById('btnPrevComment').addEventListener('click', () => jumpToSelector('.ag-card[data-thread-id]', -1, 'activeCommentIdx'));
+  document.getElementById('btnNextComment').addEventListener('click', () => jumpToSelector('.ag-card[data-thread-id]', 1, 'activeCommentIdx'));
+  document.getElementById('commentSummaryPill').addEventListener('click', () => jumpToSelector('.ag-card[data-thread-id]', 1, 'activeCommentIdx'));
+
+  // Antigravity-style text-selection floating Comment pill on Preview screen
+  const selPill = document.getElementById('selectionCommentPill');
+  let pendingSelection = null;
+  document.addEventListener('mouseup', () => {
+    if (!state.canComment) return;
+    const sel = window.getSelection();
+    const txt = (sel?.toString() || '').trim();
+    if (!txt || sel.rangeCount === 0) {
+      selPill.style.display = 'none';
+      return;
+    }
+    const anchorEl = sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement;
+    const blockHost = anchorEl?.closest?.('.md-block-host');
+    if (!blockHost) {
+      selPill.style.display = 'none';
+      return;
+    }
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    const startLine = parseInt(blockHost.dataset.startLine || '1', 10);
+    pendingSelection = { line: startLine, quote: txt.slice(0, 140) };
+    selPill.style.left = Math.max(12, Math.min(window.innerWidth - 150, rect.right - 40)) + 'px';
+    selPill.style.top = Math.max(48, rect.top - 34) + 'px';
+    selPill.style.display = 'inline-block';
+  });
+
+  selPill.addEventListener('click', () => {
+    selPill.style.display = 'none';
+    if (pendingSelection) {
+      window.__openComposer(pendingSelection.line, 'right', pendingSelection.quote);
+      pendingSelection = null;
+    }
+  });
+
+  // Listen to host C# messages
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.addEventListener('message', ev => {
+      try {
+        const msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+        if (msg.action === 'loadDiff') {
+          state.filePath = msg.filePath || '';
+          state.baseLabel = msg.baseLabel || 'base';
+          state.headLabel = msg.headLabel || 'head';
+          state.baseContent = msg.baseContent || '';
+          state.headContent = msg.headContent || '';
+          state.isMarkdown = !!msg.isMarkdown;
+          state.canComment = msg.canComment !== false;
+          state.threads = msg.threads || [];
+          state.openComposer = null;
+          state.conflictData = null;
+          if (msg.preferredMode) state.mode = msg.preferredMode;
+          else if (state.mode === 'conflict') state.mode = 'unified';
+          render();
+        } else if (msg.action === 'updateThreads') {
+          state.threads = msg.threads || [];
+          render();
+        } else if (msg.action === 'loadConflict') {
+          state.filePath = msg.filePath || '';
+          state.baseLabel = 'Current';
+          state.headLabel = 'Incoming';
+          state.isMarkdown = !!msg.isMarkdown;
+          state.mode = 'conflict';
+          state.conflictData = parseConflicts(msg.content || '');
+          render();
+        } else if (msg.action === 'clear') {
+          state.filePath = '';
+          document.getElementById('mainContainer').innerHTML =
+            '<div class="empty-state"><div style="font-size:24px;opacity:0.5;">⎇</div><div>Select a file to review diffs, rendered preview, and inline comments.</div></div>';
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    });
+  }
+
+  postToHost({ action: 'ready' });
+})();
+</script>
+</body>
+</html>

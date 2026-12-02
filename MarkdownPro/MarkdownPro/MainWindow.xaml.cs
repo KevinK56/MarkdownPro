@@ -198,6 +198,8 @@ namespace MarkdownPro
 
             // Ensure "New -> Markdown Document" Windows Explorer context menu entry is registered
             _ = Task.Run(() => FileAssociationService.EnsureShellNewRegistered(notifyShell: false));
+
+            InitializeGitSubsystem();
         }
 
         private async Task InitializeWebViewAsync()
@@ -570,6 +572,7 @@ namespace MarkdownPro
                 UpdateLineNumbersAndStats();
                 UpdateActiveDocumentHeaderAndStatus();
                 QueueDebouncedRender();
+                _ = UpdateActiveEditorPrCommentBadgeAsync();
             }
             finally
             {
@@ -868,6 +871,7 @@ namespace MarkdownPro
             SidebarCloseFolderBtn.Visibility = Visibility.Visible;
             MenuCloseFolder.IsEnabled = true;
             UpdateFileSystemWatchers();
+            _ = RefreshGitStatusAsync(refreshBranchesAndHistory: setAsRoot);
         }
 
         private void FolderFilesListView_ItemClick(object sender, ItemClickEventArgs e)
@@ -1062,6 +1066,7 @@ namespace MarkdownPro
                 }
                 SaveSession();
                 UpdateFileSystemWatchers();
+                _ = RefreshGitStatusAsync(refreshBranchesAndHistory: false);
                 TriggerNotification($"Saved {doc.Title}", InfoBarSeverity.Success);
                 return true;
             }
@@ -1341,6 +1346,7 @@ namespace MarkdownPro
             if (args.WindowActivationState != WindowActivationState.Deactivated)
             {
                 CheckAndRecoverRenamedPaths();
+                _ = RefreshGitStatusAsync(refreshBranchesAndHistory: false);
             }
         }
 
@@ -1541,9 +1547,17 @@ namespace MarkdownPro
             BulkSectionGrid.Visibility = section == "bulk" ? Visibility.Visible : Visibility.Collapsed;
             HelpSectionGrid.Visibility = section == "help" ? Visibility.Visible : Visibility.Collapsed;
             MermaidSectionGrid.Visibility = section == "mermaid" ? Visibility.Visible : Visibility.Collapsed;
+            GitReviewSectionGrid.Visibility = section == "git-review" ? Visibility.Visible : Visibility.Collapsed;
 
-            // If user clicks a left-pane section while in Full Preview mode, switch to Split mode so the section is visible
-            if (_currentPreviewLayout == "full")
+            // Give the Visual Studio Git/PR Review workspace full authoring width (its own WebView handles Preview)
+            if (section == "git-review")
+            {
+                if (_currentPreviewLayout != "editor")
+                {
+                    SetPreviewLayout("editor");
+                }
+            }
+            else if (_currentPreviewLayout == "full")
             {
                 SetPreviewLayout("split");
             }

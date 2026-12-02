@@ -17,6 +17,11 @@ namespace MarkdownPro.Services
         public bool SuppressDefaultAppPrompt { get; set; }
         public bool CheckForUpdatesOnStartup { get; set; } = true;
         public bool HasAcceptedLicense { get; set; }
+        public bool IsGitDrawerOpen { get; set; } = false;
+        public bool GitAutoFetchEnabled { get; set; } = true;
+        public int GitAutoFetchMinutes { get; set; } = 5;
+        public string? GitHubUsername { get; set; }
+        public string? AzureDevOpsUsername { get; set; }
     }
 
     public class WebViewCommandMessage
