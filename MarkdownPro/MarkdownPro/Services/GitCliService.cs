@@ -261,7 +261,7 @@ namespace MarkdownPro.Services
             status.IsRebasing = Directory.Exists(Path.Combine(gitDir, "rebase-merge")) ||
                                 Directory.Exists(Path.Combine(gitDir, "rebase-apply"));
 
-            var statusRes = await RunGitAsync(repoRoot, new[] { "status", "--porcelain=v2", "--branch", "-uall" });
+            var statusRes = await RunGitAsync(repoRoot, new[] { "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-uall" });
             if (statusRes.Success)
             {
                 ParsePorcelainV2Status(status, statusRes.StdOut, repoRoot);

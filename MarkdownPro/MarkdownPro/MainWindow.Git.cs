@@ -32,6 +32,7 @@ namespace MarkdownPro
         private GitRepoStatus _gitStatus = new();
         private DispatcherQueueTimer? _gitAutoFetchTimer;
         private bool _isSuppressingGitBranchDropdown;
+        private bool _isRefreshingGitStatus;
         private bool _isGitDrawerOpen;
         private string _activeGitDrawerTab = "changes";
 
@@ -116,6 +117,10 @@ namespace MarkdownPro
 
         private async Task RefreshGitStatusAsync(bool refreshBranchesAndHistory = false)
         {
+            if (_isRefreshingGitStatus) return;
+            _isRefreshingGitStatus = true;
+            try
+            {
             var folder = ResolveGitWorkingFolder();
             var (installed, version) = await _gitCli.CheckGitInstalledAsync();
 
@@ -206,6 +211,11 @@ namespace MarkdownPro
             }
 
             await UpdateActiveEditorPrCommentBadgeAsync();
+            }
+            finally
+            {
+                _isRefreshingGitStatus = false;
+            }
         }
 
         private async Task RefreshGitBranchesHistoryStashAsync(string repoRoot)

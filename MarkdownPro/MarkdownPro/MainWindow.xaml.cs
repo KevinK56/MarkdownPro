@@ -871,7 +871,10 @@ namespace MarkdownPro
             SidebarCloseFolderBtn.Visibility = Visibility.Visible;
             MenuCloseFolder.IsEnabled = true;
             UpdateFileSystemWatchers();
-            _ = RefreshGitStatusAsync(refreshBranchesAndHistory: setAsRoot);
+            if (setAsRoot)
+            {
+                _ = RefreshGitStatusAsync(refreshBranchesAndHistory: true);
+            }
         }
 
         private void FolderFilesListView_ItemClick(object sender, ItemClickEventArgs e)
@@ -1204,8 +1207,22 @@ namespace MarkdownPro
             }
         }
 
+        private static bool IsIgnoredWatcherPath(string? fullPath)
+        {
+            if (string.IsNullOrWhiteSpace(fullPath)) return true;
+            return fullPath.Contains("\\.git\\", StringComparison.OrdinalIgnoreCase) ||
+                   fullPath.EndsWith("\\.git", StringComparison.OrdinalIgnoreCase) ||
+                   fullPath.Contains("/.git/", StringComparison.OrdinalIgnoreCase) ||
+                   fullPath.EndsWith(".lock", StringComparison.OrdinalIgnoreCase);
+        }
+
         private void OnWatcherRenamed(object sender, RenamedEventArgs e)
         {
+            if (IsIgnoredWatcherPath(e.FullPath) && IsIgnoredWatcherPath(e.OldFullPath))
+            {
+                return;
+            }
+
             DispatcherQueue.TryEnqueue(() =>
             {
                 HandleFileSystemRename(e.OldFullPath, e.FullPath);
@@ -1214,6 +1231,11 @@ namespace MarkdownPro
 
         private void OnWatcherCreatedOrDeleted(object sender, FileSystemEventArgs e)
         {
+            if (IsIgnoredWatcherPath(e.FullPath))
+            {
+                return;
+            }
+
             DispatcherQueue.TryEnqueue(() =>
             {
                 _folderRefreshDebounceTimer.Stop();
