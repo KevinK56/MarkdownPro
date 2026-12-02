@@ -23,6 +23,8 @@ namespace MarkdownPro
         private readonly ObservableCollection<PullRequestCheck> _prChecks = new();
 
         private bool _isGitReviewWebViewReady;
+        private Task? _gitReviewWebViewInitTask;
+        private bool _isPostingReviewAction;
         private bool _isSuppressingPrBranchChange;
         private PullRequestInfo? _activePr;
         private List<PullRequestCommentThread> _activePrThreads = new();
@@ -666,12 +668,19 @@ namespace MarkdownPro
 
         // === WEBVIEW2 BRIDGE FOR ANTIGRAVITY INLINE COMMENTS & CONFLICT RESOLUTION ===
 
-        private async Task EnsureGitReviewWebViewReadyAsync()
+        private Task EnsureGitReviewWebViewReadyAsync()
         {
-            if (_isGitReviewWebViewReady) return;
+            if (_isGitReviewWebViewReady) return Task.CompletedTask;
+            if (_gitReviewWebViewInitTask != null) return _gitReviewWebViewInitTask;
+            _gitReviewWebViewInitTask = InitializeGitReviewWebViewCoreAsync();
+            return _gitReviewWebViewInitTask;
+        }
 
+        private async Task InitializeGitReviewWebViewCoreAsync()
+        {
             await GitReviewWebView.EnsureCoreWebView2Async();
             GitReviewWebView.CoreWebView2.Settings.AreDevToolsEnabled = true;
+            GitReviewWebView.CoreWebView2.WebMessageReceived -= GitReviewWebView_WebMessageReceived;
             GitReviewWebView.CoreWebView2.WebMessageReceived += GitReviewWebView_WebMessageReceived;
 
             var webDir = Path.Combine(AppContext.BaseDirectory, "Assets", "Web");
@@ -747,6 +756,10 @@ namespace MarkdownPro
 
                 var provider = GetActiveProvider();
                 if (provider == null || _activePr == null) return;
+                if (_isPostingReviewAction) return;
+                _isPostingReviewAction = true;
+                try
+                {
                 var (token, currentUser) = await ResolveProviderCredentialsAsync();
                 if (string.IsNullOrWhiteSpace(token)) return;
 
@@ -795,6 +808,11 @@ namespace MarkdownPro
                 _activePrThreads = await provider.GetPullRequestThreadsAsync(_gitStatus.Remote, token, _activePr.Number, currentUser);
                 PostToGitReviewWebView(new { action = "updateThreads", threads = _activePrThreads });
                 await UpdateActiveEditorPrCommentBadgeAsync();
+                }
+                finally
+                {
+                    _isPostingReviewAction = false;
+                }
             }
             catch (Exception ex)
             {

@@ -1126,18 +1126,27 @@
     inp.value += (inp.value ? '\n' : '') + '```suggestion\n\n```';
     inp.focus();
   };
+  let isSubmittingComment = false;
   window.__submitNewComment = function(line, side) {
+    if (isSubmittingComment) return;
     const inp = document.getElementById('newCommentInput');
     const body = (inp?.value || '').trim();
     if (!body) return;
+    isSubmittingComment = true;
     state.openComposer = null;
+    render();
     postToHost({ action: 'addLineComment', filePath: state.filePath, line, side, body });
+    setTimeout(() => { isSubmittingComment = false; }, 1500);
   };
   window.__replyThread = function(threadId) {
+    if (isSubmittingComment) return;
     const inp = document.getElementById('reply-' + threadId);
     const body = (inp?.value || '').trim();
     if (!body) return;
+    isSubmittingComment = true;
+    inp.value = '';
     postToHost({ action: 'replyThread', threadId, body });
+    setTimeout(() => { isSubmittingComment = false; }, 1500);
   };
   window.__toggleResolve = function(threadId, resolved) {
     postToHost({ action: 'setThreadResolved', threadId, resolved });
