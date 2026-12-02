@@ -1359,6 +1359,15 @@
                                           Foreground="#FFFFFF"
                                           BorderBrush="#434346"
                                           SelectionChanged="PrBranchSelection_Changed" />
+                                <Button x:Name="PrSwapBranchesBtn"
+                                        Content="⇄"
+                                        Click="PrSwapBranches_Click"
+                                        ToolTipService.ToolTip="Swap target and source branches"
+                                        Background="#333337"
+                                        BorderBrush="#434346"
+                                        Foreground="#CCCCCC"
+                                        Padding="8,4"
+                                        FontSize="12" />
                                 <TextBlock Text="From:" Foreground="#D4D4D4" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
                                 <ComboBox x:Name="PrSourceBranchCombo"
                                           Width="210"

@@ -240,7 +240,7 @@ namespace MarkdownPro.Services
                 }
             }
 
-            var changesUrl = $"{RepoApiBase(remote)}/pullrequests/{prNumber}/iterations/{latestIterId}/changes?api-version=7.1";
+            var changesUrl = $"{RepoApiBase(remote)}/pullrequests/{prNumber}/iterations/{latestIterId}/changes?$compareTo=0&$top=500&api-version=7.1";
             using var chReq = CreateRequest(HttpMethod.Get, changesUrl, token);
             using var chResp = await _http.SendAsync(chReq, ct);
             if (!chResp.IsSuccessStatusCode) return files;
@@ -252,17 +252,23 @@ namespace MarkdownPro.Services
                 foreach (var e in entries.EnumerateArray())
                 {
                     if (!e.TryGetProperty("item", out var itemEl) || itemEl.ValueKind != JsonValueKind.Object) continue;
-                    var path = itemEl.TryGetProperty("path", out var p) ? (p.GetString() ?? string.Empty).TrimStart('/') : string.Empty;
+                    if (itemEl.TryGetProperty("isFolder", out var isFolder) && isFolder.ValueKind == JsonValueKind.True) continue;
+                    if (itemEl.TryGetProperty("gitObjectType", out var got) && string.Equals(got.GetString(), "tree", StringComparison.OrdinalIgnoreCase)) continue;
+
+                    var path = itemEl.TryGetProperty("path", out var p) && p.ValueKind == JsonValueKind.String
+                        ? (p.GetString() ?? string.Empty).TrimStart('/')
+                        : string.Empty;
+                    if (string.IsNullOrEmpty(path) && e.TryGetProperty("originalPath", out var op) && op.ValueKind == JsonValueKind.String)
+                    {
+                        path = (op.GetString() ?? string.Empty).TrimStart('/');
+                    }
                     if (string.IsNullOrEmpty(path)) continue;
 
-                    var changeType = e.TryGetProperty("changeType", out var ctEl) ? ctEl.GetString() ?? "edit" : "edit";
-                    var statusCode = changeType.ToLowerInvariant() switch
-                    {
-                        "add" => "A",
-                        "delete" => "D",
-                        "rename" => "R",
-                        _ => "M"
-                    };
+                    var changeType = e.TryGetProperty("changeType", out var ctEl) ? (ctEl.GetString() ?? "edit").ToLowerInvariant() : "edit";
+                    var statusCode = changeType.Contains("add") ? "A"
+                        : changeType.Contains("delete") ? "D"
+                        : changeType.Contains("rename") ? "R"
+                        : "M";
 
                     files.Add(new PullRequestFileChange
                     {

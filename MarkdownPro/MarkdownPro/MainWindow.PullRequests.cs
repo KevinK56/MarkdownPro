@@ -270,8 +270,12 @@ namespace MarkdownPro
                 ? $"{_gitStatus.Remote.ProviderDisplayName}: {_gitStatus.Remote.RepoSlug}"
                 : "Local diff preview";
 
+            // Ensure branch list is fresh
+            await RefreshGitBranchesHistoryStashAsync(_gitStatus.RepoRoot);
+
             // Populate Visual Studio Merge into / From branch combos
             _isSuppressingPrBranchChange = true;
+            PrSwapBranchesBtn.Visibility = Visibility.Visible;
             PrTargetBranchCombo.Items.Clear();
             PrSourceBranchCombo.Items.Clear();
             var branchNames = _gitBranches.Select(b => b.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -281,10 +285,15 @@ namespace MarkdownPro
                 PrSourceBranchCombo.Items.Add(b);
             }
 
-            var defaultTarget = branchNames.FirstOrDefault(b => b.Equals("origin/main", StringComparison.OrdinalIgnoreCase) || b.Equals("origin/develop", StringComparison.OrdinalIgnoreCase) || b.Equals("main", StringComparison.OrdinalIgnoreCase))
-                                ?? branchNames.FirstOrDefault();
             var defaultSource = branchNames.FirstOrDefault(b => b.Equals(_gitStatus.CurrentBranch, StringComparison.OrdinalIgnoreCase))
                                 ?? branchNames.FirstOrDefault();
+
+            string[] preferredTargets = { "origin/main", "origin/master", "origin/wikiMaster", "origin/develop", "main", "master", "wikiMaster", "develop" };
+            var defaultTarget = preferredTargets
+                .Select(p => branchNames.FirstOrDefault(b => b.Equals(p, StringComparison.OrdinalIgnoreCase) && !b.Equals(defaultSource, StringComparison.OrdinalIgnoreCase)))
+                .FirstOrDefault(b => b != null)
+                ?? branchNames.FirstOrDefault(b => !b.Equals(defaultSource, StringComparison.OrdinalIgnoreCase))
+                ?? defaultSource;
 
             if (defaultTarget != null) PrTargetBranchCombo.SelectedItem = defaultTarget;
             if (defaultSource != null) PrSourceBranchCombo.SelectedItem = defaultSource;
@@ -295,6 +304,18 @@ namespace MarkdownPro
             PrDraftCheckBox.IsChecked = false;
 
             SetActiveSection("git-review");
+            await LoadNewPrComparisonAsync();
+        }
+
+        private async void PrSwapBranches_Click(object sender, RoutedEventArgs e)
+        {
+            if (_activePr != null) return;
+            var target = PrTargetBranchCombo.SelectedItem;
+            var source = PrSourceBranchCombo.SelectedItem;
+            _isSuppressingPrBranchChange = true;
+            PrTargetBranchCombo.SelectedItem = source;
+            PrSourceBranchCombo.SelectedItem = target;
+            _isSuppressingPrBranchChange = false;
             await LoadNewPrComparisonAsync();
         }
 
@@ -419,6 +440,7 @@ namespace MarkdownPro
             PrDetailDescText.Text = string.IsNullOrWhiteSpace(_activePr.Description) ? "(No description)" : _activePr.Description;
 
             _isSuppressingPrBranchChange = true;
+            PrSwapBranchesBtn.Visibility = Visibility.Collapsed;
             PrTargetBranchCombo.Items.Clear();
             PrSourceBranchCombo.Items.Clear();
             PrTargetBranchCombo.Items.Add(_activePr.TargetBranch);
@@ -438,6 +460,31 @@ namespace MarkdownPro
 
             await Task.WhenAll(filesTask, commitsTask, checksTask, threadsTask);
 
+            var prFiles = filesTask.Result;
+            var prCommits = commitsTask.Result;
+
+            // Fallback to local git diff/log if remote API returned 0 files or commits
+            if (!string.IsNullOrEmpty(_gitStatus.RepoRoot) && (prFiles.Count == 0 || prCommits.Count == 0))
+            {
+                var baseRef = await ResolveExistingGitRefAsync(_gitStatus.RepoRoot, _activePr.TargetCommit, $"origin/{_activePr.TargetBranch}", _activePr.TargetBranch);
+                var headRef = await ResolveExistingGitRefAsync(_gitStatus.RepoRoot, _activePr.SourceCommit, $"origin/{_activePr.SourceBranch}", _activePr.SourceBranch);
+
+                if (string.IsNullOrEmpty(baseRef) || string.IsNullOrEmpty(headRef))
+                {
+                    await _gitCli.FetchAsync(_gitStatus.RepoRoot);
+                    baseRef = await ResolveExistingGitRefAsync(_gitStatus.RepoRoot, _activePr.TargetCommit, $"origin/{_activePr.TargetBranch}", _activePr.TargetBranch);
+                    headRef = await ResolveExistingGitRefAsync(_gitStatus.RepoRoot, _activePr.SourceCommit, $"origin/{_activePr.SourceBranch}", _activePr.SourceBranch);
+                }
+
+                if (!string.IsNullOrEmpty(baseRef) && !string.IsNullOrEmpty(headRef))
+                {
+                    if (prFiles.Count == 0)
+                        prFiles = await _gitCli.GetRangeDiffFilesAsync(_gitStatus.RepoRoot, baseRef, headRef);
+                    if (prCommits.Count == 0)
+                        prCommits = await _gitCli.GetLogAsync(_gitStatus.RepoRoot, 50, $"{baseRef}..{headRef}");
+                }
+            }
+
             _activePrThreads = threadsTask.Result;
 
             _prChecks.Clear();
@@ -445,11 +492,11 @@ namespace MarkdownPro
             PrChecksHeaderText.Text = $"▾ Checks & Statuses ({_prChecks.Count})";
 
             _prChangedFiles.Clear();
-            foreach (var f in filesTask.Result) _prChangedFiles.Add(f);
+            foreach (var f in prFiles) _prChangedFiles.Add(f);
             PrChangesHeaderText.Text = $"▾ Changes ({_prChangedFiles.Count})";
 
             _prCommits.Clear();
-            foreach (var c in commitsTask.Result) _prCommits.Add(c);
+            foreach (var c in prCommits) _prCommits.Add(c);
             PrCommitsHeaderText.Text = $"▾ Commits ({_prCommits.Count})";
 
             if (_prChangedFiles.Count > 0)
@@ -464,6 +511,17 @@ namespace MarkdownPro
             await UpdateActiveEditorPrCommentBadgeAsync();
         }
 
+        private async Task<string?> ResolveExistingGitRefAsync(string repoRoot, params string?[] candidates)
+        {
+            foreach (var candidate in candidates)
+            {
+                if (string.IsNullOrWhiteSpace(candidate)) continue;
+                var check = await _gitCli.RunGitAsync(repoRoot, new[] { "rev-parse", "--verify", "--quiet", candidate }, timeoutMs: 5000);
+                if (check.Success) return candidate;
+            }
+            return null;
+        }
+
         private async void PrChangedFilesListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (PrChangedFilesListView.SelectedItem is not PullRequestFileChange file || _gitStatus.RepoRoot == null) return;
@@ -472,8 +530,10 @@ namespace MarkdownPro
             string baseRef, headRef, baseLabel, headLabel;
             if (_activePr != null)
             {
-                baseRef = !string.IsNullOrEmpty(_activePr.TargetCommit) ? _activePr.TargetCommit : $"origin/{_activePr.TargetBranch}";
-                headRef = !string.IsNullOrEmpty(_activePr.SourceCommit) ? _activePr.SourceCommit : $"origin/{_activePr.SourceBranch}";
+                baseRef = await ResolveExistingGitRefAsync(_gitStatus.RepoRoot, _activePr.TargetCommit, $"origin/{_activePr.TargetBranch}", _activePr.TargetBranch)
+                          ?? $"origin/{_activePr.TargetBranch}";
+                headRef = await ResolveExistingGitRefAsync(_gitStatus.RepoRoot, _activePr.SourceCommit, $"origin/{_activePr.SourceBranch}", _activePr.SourceBranch)
+                          ?? $"origin/{_activePr.SourceBranch}";
                 baseLabel = baseRef.Length > 8 && !baseRef.Contains('/') ? baseRef[..8] : _activePr.TargetBranch;
                 headLabel = headRef.Length > 8 && !headRef.Contains('/') ? headRef[..8] : _activePr.SourceBranch;
             }
